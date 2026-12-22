@@ -180,6 +180,9 @@ const Onboarding = () => {
     });
 
     localStorage.setItem('esp32_device_id', trimmedDeviceId);
+    window.dispatchEvent(new CustomEvent('device-registration:updated', {
+      detail: { hasDevice: true, deviceId: trimmedDeviceId, uid: user.uid }
+    }));
     if (sharedSync.warning) {
       setError({ type: 'info', message: sharedSync.warning });
     }
@@ -313,7 +316,7 @@ const Onboarding = () => {
         setWaitingForHeartbeat(false);
         setShowSetupSummary(true);
       }
-    });
+    }, deviceId);
   };
 
   return (
