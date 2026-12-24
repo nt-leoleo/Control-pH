@@ -1,21 +1,11 @@
-﻿import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+﻿import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { validatePHValue, validateTolerance, validateToleranceRange, logError, ErrorMessages } from './errorUtils';
 import { subscribeToPHData, checkESP32Connection } from './esp32Communication-firebase';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import { db } from './firebase';
 import { useAuth } from './useAuth';
 
 export const PHContext = createContext(null);
-
-const DEFAULT_PH_HISTORY = [
-    { hour: '00:00', value: 7.0 },
-    { hour: '01:00', value: 7.1 },
-    { hour: '02:00', value: 7.0 },
-    { hour: '03:00', value: 6.9 },
-    { hour: '04:00', value: 7.2 },
-    { hour: '05:00', value: 7.3 },
-    { hour: '06:00', value: 7.1 },
-];
 
 const DEFAULT_MANUAL_DOSING_CONFIG = {
     product: 'sodium-hypochlorite',
@@ -25,14 +15,64 @@ const DEFAULT_MANUAL_DOSING_CONFIG = {
 
 const hasValue = (value) => value !== undefined && value !== null;
 
+const getHistoryHourKey = (date) => [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+    String(date.getHours()).padStart(2, '0'),
+].join('-');
+
 const toHistoryEntry = (phValue, date = new Date()) => {
     const hour = date.getHours().toString().padStart(2, '0');
     const minutes = date.getMinutes().toString().padStart(2, '0');
-    return { hour: `${hour}:${minutes}`, value: phValue };
+    return {
+        hour: `${hour}:${minutes}`,
+        hourKey: getHistoryHourKey(date),
+        timestamp: date.getTime(),
+        value: phValue,
+    };
+};
+
+const normalizePHHistory = (history) => {
+    if (!Array.isArray(history)) {
+        return [];
+    }
+
+    return history.reduce((entries, entry) => {
+        if (entry?.value === undefined || entry?.value === null) {
+            return entries;
+        }
+
+        const value = Number(entry?.value);
+        const timestamp = Number(entry?.timestamp);
+        const parsedDate = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp) : null;
+        const date = parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate : null;
+        const hourKey = entry?.hourKey || (date ? getHistoryHourKey(date) : null);
+        if (!Number.isFinite(value) || value < 0 || value > 14 || !hourKey) {
+            return entries;
+        }
+
+        const hour = typeof entry.hour === 'string'
+            ? entry.hour
+            : date
+                ? `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+                : '';
+        if (!hour) {
+            return entries;
+        }
+
+        entries.push({
+            hour,
+            hourKey,
+            timestamp: date?.getTime() ?? 0,
+            value,
+        });
+        return entries;
+    }, []).slice(-24);
 };
 
 export const PHProvider = ({ children }) => {
-    const { user, userConfig, updateUserConfig } = useAuth();
+    const { user, userConfig, updateUserConfig, loading: authLoading } = useAuth();
     const [registeredDevice, setRegisteredDevice] = useState({
         uid: null,
         deviceId: null,
@@ -60,7 +100,11 @@ export const PHProvider = ({ children }) => {
     const [phToleranceRange, setPhToleranceRange] = useState(0.5);
     const [dosingMode, setDosingMode] = useState('automatic');
     const [ph, setPH] = useState(7.4);
-    const [phHistory, setPhHistory] = useState(DEFAULT_PH_HISTORY);
+    const [phHistory, setPhHistory] = useState([]);
+    const phHistoryRef = useRef([]);
+    const persistedHistoryKeysRef = useRef(new Set());
+    const historyWriteAttemptsRef = useRef(new Map());
+    const [historyOwnerUid, setHistoryOwnerUid] = useState(null);
     const [error, setError] = useState(null);
     const [manualDosingConfig, setManualDosingConfig] = useState(DEFAULT_MANUAL_DOSING_CONFIG);
     const [dosingHistory, setDosingHistory] = useState([]);
@@ -68,6 +112,27 @@ export const PHProvider = ({ children }) => {
     const [lastDataReceived, setLastDataReceived] = useState(null);
     const [hasConfiguredDevice, setHasConfiguredDevice] = useState(false);
     const [sensorConnected, setSensorConnected] = useState(true);
+
+    useEffect(() => {
+        phHistoryRef.current = [];
+        persistedHistoryKeysRef.current = new Set();
+        historyWriteAttemptsRef.current = new Map();
+        setPhHistory([]);
+        setHistoryOwnerUid(null);
+    }, [user?.uid]);
+
+    useEffect(() => {
+        if (authLoading) {
+            return;
+        }
+
+        const savedHistory = normalizePHHistory(userConfig?.phHistory);
+        phHistoryRef.current = savedHistory;
+        persistedHistoryKeysRef.current = new Set(savedHistory.map((entry) => entry.hourKey));
+        historyWriteAttemptsRef.current = new Map();
+        setPhHistory(savedHistory);
+        setHistoryOwnerUid(user?.uid || null);
+    }, [authLoading, user?.uid, userConfig?.phHistory]);
 
     useEffect(() => {
         if (userConfig) {
@@ -266,12 +331,44 @@ export const PHProvider = ({ children }) => {
     );
 
     const updatePhHistory = useCallback((nextPhValue) => {
+        if (!user?.uid || historyOwnerUid !== user.uid) {
+            return;
+        }
+
         const entry = toHistoryEntry(nextPhValue);
-        setPhHistory((previous) => {
-            const filtered = previous.filter((item) => item.hour !== entry.hour);
-            return [...filtered, entry].slice(-24);
+        const previous = phHistoryRef.current;
+        const existingIndex = previous.findIndex((item) => item.hourKey === entry.hourKey);
+        const nextHistory = existingIndex === -1
+            ? [...previous, entry].slice(-24)
+            : previous.map((item, index) => index === existingIndex ? entry : item);
+
+        phHistoryRef.current = nextHistory;
+        setPhHistory(nextHistory);
+
+        if (persistedHistoryKeysRef.current.has(entry.hourKey)) {
+            return;
+        }
+
+        const now = Date.now();
+        const lastAttemptAt = historyWriteAttemptsRef.current.get(entry.hourKey) || 0;
+        if (now - lastAttemptAt < 60000) {
+            return;
+        }
+
+        historyWriteAttemptsRef.current.set(entry.hourKey, now);
+        updateDoc(doc(db, 'users', user.uid), {
+            phHistory: nextHistory,
+            updatedAt: new Date(),
+        }).then(() => {
+            persistedHistoryKeysRef.current.add(entry.hourKey);
+        }).catch((historyError) => {
+            console.error('[PHContext] Error guardando historial de pH:', historyError);
+            setError({
+                type: 'error',
+                message: 'No se pudo guardar el historial de pH. Se reintentará con una próxima lectura.',
+            });
         });
-    }, []);
+    }, [historyOwnerUid, user?.uid]);
 
     const safePHSet = useCallback(
         (value, options = {}) => {
@@ -420,7 +517,7 @@ export const PHProvider = ({ children }) => {
     );
 
     useEffect(() => {
-        if (!user?.uid) {
+        if (!user?.uid || authLoading || historyOwnerUid !== user.uid) {
             return undefined;
         }
 
@@ -438,7 +535,7 @@ export const PHProvider = ({ children }) => {
             unsubscribe();
             clearInterval(connectionCheckInterval);
         };
-    }, [checkConnection, deviceId, handleDataReceived, user?.uid]);
+    }, [authLoading, checkConnection, deviceId, handleDataReceived, historyOwnerUid, user?.uid]);
 
     const contextValue = useMemo(
         () => ({
