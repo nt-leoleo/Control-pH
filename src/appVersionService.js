@@ -1,4 +1,4 @@
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from './firebase';
 
 const APP_VERSION_COLLECTION = 'app-versions';
@@ -22,9 +22,7 @@ const normalizeVersionForFilename = (version) => {
   return cleanVersion || 'latest';
 };
 
-export const getLatestAppVersion = async () => {
-  const versionDoc = await getDoc(doc(db, APP_VERSION_COLLECTION, LATEST_VERSION_DOCUMENT));
-
+const getVersionFromDocument = (versionDoc) => {
   if (!versionDoc.exists()) {
     throw new Error('No existe app-versions/latest en Firestore.');
   }
@@ -42,6 +40,24 @@ export const getLatestAppVersion = async () => {
     isActive: data.isActive !== false,
   };
 };
+
+export const getLatestAppVersion = async () => {
+  const versionDoc = await getDoc(doc(db, APP_VERSION_COLLECTION, LATEST_VERSION_DOCUMENT));
+  return getVersionFromDocument(versionDoc);
+};
+
+export const subscribeToLatestAppVersion = (onVersion, onError) =>
+  onSnapshot(
+    doc(db, APP_VERSION_COLLECTION, LATEST_VERSION_DOCUMENT),
+    (versionDoc) => {
+      try {
+        onVersion(getVersionFromDocument(versionDoc));
+      } catch (error) {
+        onError(error);
+      }
+    },
+    onError
+  );
 
 export const getLatestApkDownloadInfo = async () => {
   const latestVersion = await getLatestAppVersion();
