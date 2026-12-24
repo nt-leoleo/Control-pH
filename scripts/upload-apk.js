@@ -18,6 +18,11 @@ const version = versionArgIndex >= 0 && args[versionArgIndex + 1] ? args[version
 const customDestination = destinationArgIndex >= 0 && args[destinationArgIndex + 1] ? args[destinationArgIndex + 1] : null;
 const storageBucket = bucketArgIndex >= 0 && args[bucketArgIndex + 1] ? args[bucketArgIndex + 1] : process.env.FIREBASE_STORAGE_BUCKET || 'control-ph-82951.firebasestorage.app';
 
+if (!version) {
+  console.error('❌ Debes indicar --version para publicar el APK y actualizar app-versions/latest.');
+  process.exit(1);
+}
+
 const resolvedFilePath = resolve(process.cwd(), filePath);
 
 if (!existsSync(resolvedFilePath)) {
