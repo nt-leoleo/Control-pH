@@ -1,5 +1,6 @@
 ﻿import { ref, onValue, off, get, push, set } from 'firebase/database';
 import { database } from './firebase';
+import { createSensorFreshnessTracker } from './sharedSensorDataFreshness';
 
 export const ESP32_CONFIG = {
     CLOUD_FUNCTIONS_BASE: 'https://us-central1-control-ph-82951.cloudfunctions.net',
@@ -24,6 +25,7 @@ const PRODUCT_MAP = {
 };
 
 const toFiniteNumber = (value) => {
+    if (value === null || value === undefined || value === '') return null;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : null;
 };
@@ -40,10 +42,14 @@ const resolveTimestampMs = (data) => {
     return Date.now();
 };
 
-const buildProcessedSensorData = (data) => {
-    const timestampMs = resolveTimestampMs(data);
-    const dataAgeMs = Math.max(0, Date.now() - timestampMs);
-    const isRecent = dataAgeMs < ESP32_CONFIG.MAX_DATA_AGE;
+const buildProcessedSensorData = (data, overrides = {}) => {
+    const timestampMs = overrides.timestampMs !== undefined
+        ? overrides.timestampMs
+        : resolveTimestampMs(data);
+    const dataAgeMs = timestampMs === null
+        ? ESP32_CONFIG.MAX_DATA_AGE + 1
+        : Math.max(0, Date.now() - timestampMs);
+    const isRecent = overrides.isRecent ?? dataAgeMs < ESP32_CONFIG.MAX_DATA_AGE;
     const voltage = toFiniteNumber(data?.voltage) ?? 0;
     const wifiRSSI = toFiniteNumber(data?.wifiRSSI) ?? -50;
     const uptime = toFiniteNumber(data?.uptime) ?? 0;
@@ -59,14 +65,14 @@ const buildProcessedSensorData = (data) => {
             voltage,
             wifi_rssi: wifiRSSI,
             uptime,
-            timestamp: new Date(timestampMs),
+            timestamp: timestampMs === null ? null : new Date(timestampMs),
             device_id: data?.deviceId || 'esp32-firebase',
             location: 'piscina_principal',
             source: 'firebase-realtime',
             isRecent,
             dataAge: Math.round(dataAgeMs / 1000),
             sensorDisconnected: true,
-            lastUpdate: new Date(timestampMs).toLocaleString(),
+            lastUpdate: timestampMs === null ? null : new Date(timestampMs).toLocaleString(),
             connectionQuality: getConnectionQuality(wifiRSSI),
             systemHealth: { status: 'warning', label: 'Sensor desconectado', issues: ['Sensor de pH no conectado'] },
         };
@@ -77,7 +83,7 @@ const buildProcessedSensorData = (data) => {
         voltage,
         wifi_rssi: wifiRSSI,
         uptime,
-        timestamp: new Date(timestampMs),
+        timestamp: timestampMs === null ? null : new Date(timestampMs),
         device_id: data?.deviceId || 'esp32-firebase',
         location: 'piscina_principal',
         source: 'firebase-realtime',
@@ -85,42 +91,82 @@ const buildProcessedSensorData = (data) => {
         dataAge: Math.round(dataAgeMs / 1000),
         sensorDisconnected: false,
         phStatus: getPHStatus(phValue),
-        lastUpdate: new Date(timestampMs).toLocaleString(),
+        lastUpdate: timestampMs === null ? null : new Date(timestampMs).toLocaleString(),
         connectionQuality: getConnectionQuality(wifiRSSI),
         systemHealth: getSystemHealth(isRecent, phValue, voltage),
     };
 };
 
-export const getPHDataFromFirebase = async (userId) => {
+const sharedDeviceFreshness = createSensorFreshnessTracker(ESP32_CONFIG.MAX_DATA_AGE);
+
+const processSharedDeviceData = (deviceId, data, isInitialSnapshot) => {
+    const sourceTimestamp = data?.timestamp ?? data?.uptime ?? null;
+    const { lastSeenAt, isRecent } = sharedDeviceFreshness.observe(
+        deviceId,
+        sourceTimestamp,
+        isInitialSnapshot
+    );
+
+    return buildProcessedSensorData(
+        { ...data, deviceId },
+        { timestampMs: lastSeenAt, isRecent }
+    );
+};
+
+export const getPHDataFromFirebase = async (userId, deviceId = null) => {
     try {
-        if (!userId) {
+        if (!userId && !deviceId) {
             return null;
         }
 
-        const sensorDataRef = ref(database, `users/${userId}/sensorData`);
+        const dataPath = deviceId
+            ? `sharedSensorData/${deviceId}`
+            : `users/${userId}/sensorData`;
+        const sensorDataRef = ref(database, dataPath);
         const snapshot = await get(sensorDataRef);
         if (!snapshot.exists()) {
             return null;
         }
 
-        return buildProcessedSensorData(snapshot.val());
+        return deviceId
+            ? processSharedDeviceData(deviceId, snapshot.val(), true)
+            : buildProcessedSensorData(snapshot.val());
     } catch (error) {
         console.error('Error leyendo datos de Firebase:', error);
         return null;
     }
 };
 
-export const subscribeToPHData = (userId, callback) => {
-    if (!userId) {
-        console.warn('[subscribeToPHData] No userId provided');
+export const subscribeToPHData = (userId, callback, deviceId = null) => {
+    if (!userId && !deviceId) {
+        console.warn('[subscribeToPHData] No userId or deviceId provided');
         return () => {};
     }
 
-    console.log('[subscribeToPHData] Subscribing for userId:', userId);
-    const sensorDataRef = ref(database, `users/${userId}/sensorData`);
+    const sharedDataPath = deviceId ? `sharedSensorData/${deviceId}` : null;
+    const userDataPath = userId ? `users/${userId}/sensorData` : null;
+    const dataPath = sharedDataPath || userDataPath;
+    console.log('[subscribeToPHData] Subscribing to:', dataPath);
+    const sensorDataRef = ref(database, dataPath);
+    const fallbackSensorDataRef = sharedDataPath && userDataPath
+        ? ref(database, userDataPath)
+        : null;
+    let lastRecentArrivalAt = 0;
+    const deliver = (processedData) => {
+        const receivedAt = Date.now();
+        if (processedData.isRecent) {
+            lastRecentArrivalAt = receivedAt;
+        } else if (receivedAt - lastRecentArrivalAt < ESP32_CONFIG.MAX_DATA_AGE) {
+            return;
+        }
+        callback(processedData);
+    };
+    let isInitialSnapshot = true;
     const unsubscribe = onValue(
         sensorDataRef,
         (snapshot) => {
+            const isFirstSnapshot = isInitialSnapshot;
+            isInitialSnapshot = false;
             console.log('[subscribeToPHData] Snapshot received, exists:', snapshot.exists());
             if (!snapshot.exists()) {
                 console.warn('[subscribeToPHData] No data in snapshot');
@@ -130,12 +176,14 @@ export const subscribeToPHData = (userId, callback) => {
             const rawData = snapshot.val();
             console.log('[subscribeToPHData] Raw data:', rawData);
             
-            const processedData = buildProcessedSensorData(rawData);
+            const processedData = deviceId
+                ? processSharedDeviceData(deviceId, rawData, isFirstSnapshot)
+                : buildProcessedSensorData(rawData);
             console.log('[subscribeToPHData] Processed data:', processedData);
             
             // Always call callback, even if sensor is disconnected (processedData will have sensorDisconnected flag)
             if (processedData) {
-                callback(processedData);
+                deliver(processedData);
             } else {
                 console.warn('[subscribeToPHData] processedData is null/undefined');
             }
@@ -144,16 +192,41 @@ export const subscribeToPHData = (userId, callback) => {
             console.error('[subscribeToPHData] Error en suscripcion de sensorData:', error);
         }
     );
+    const unsubscribeFallback = fallbackSensorDataRef
+        ? onValue(
+            fallbackSensorDataRef,
+            (snapshot) => {
+                if (!snapshot.exists()) {
+                    return;
+                }
+
+                deliver(buildProcessedSensorData(snapshot.val()));
+            },
+            (error) => {
+                console.error('[subscribeToPHData] Error en suscripcion de respaldo:', error);
+            }
+        )
+        : null;
 
     return () => {
         console.log('[subscribeToPHData] Unsubscribing');
         unsubscribe();
         off(sensorDataRef);
+        if (unsubscribeFallback && fallbackSensorDataRef) {
+            unsubscribeFallback();
+            off(fallbackSensorDataRef);
+        }
     };
 };
 
-export const checkESP32Connection = async (userId) => {
+export const checkESP32Connection = async (userId, deviceId = null) => {
     try {
+        if (deviceId) {
+            if (sharedDeviceFreshness.isRecent(deviceId)) {
+                return true;
+            }
+        }
+
         const data = await getPHDataFromFirebase(userId);
         return data !== null && data.isRecent;
     } catch (error) {
@@ -343,18 +416,18 @@ export const isDataRecent = (timestamp, maxAge = ESP32_CONFIG.MAX_DATA_AGE) => {
 
 export { ESP32_CONFIG as config };
 
-export const getPHDataFromESP32 = async (userId) => {
-    return getPHDataFromFirebase(userId);
+export const getPHDataFromESP32 = async (userId, deviceId = null) => {
+    return getPHDataFromFirebase(userId, deviceId);
 };
 
-export const useESP32Connection = (userId, onDataReceived, onConnectionChange) => {
+export const useESP32Connection = (userId, onDataReceived, onConnectionChange, deviceId = null) => {
     let unsubscribe = null;
 
     const startConnection = () => {
         unsubscribe = subscribeToPHData(userId, (data) => {
             onDataReceived(data);
             onConnectionChange(data.isRecent);
-        });
+        }, deviceId);
     };
 
     const stopConnection = () => {

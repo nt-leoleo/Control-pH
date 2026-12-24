@@ -33,6 +33,23 @@ const toHistoryEntry = (phValue, date = new Date()) => {
 
 export const PHProvider = ({ children }) => {
     const { user, userConfig, updateUserConfig } = useAuth();
+    const [registeredDevice, setRegisteredDevice] = useState({
+        uid: null,
+        deviceId: null,
+        resolved: false
+    });
+    const linkedDeviceIds = Array.isArray(userConfig?.linkedDeviceIds)
+        ? userConfig.linkedDeviceIds
+        : [];
+    const storedDeviceId = typeof window !== 'undefined'
+        ? window.localStorage.getItem('esp32_device_id')
+        : null;
+    const configuredDeviceId = storedDeviceId && linkedDeviceIds.includes(storedDeviceId)
+        ? storedDeviceId
+        : linkedDeviceIds[0] || null;
+    const deviceId = registeredDevice.uid === user?.uid && registeredDevice.resolved
+        ? registeredDevice.deviceId
+        : configuredDeviceId;
 
     const [isConfigured, setIsConfigured] = useState(false);
     const [poolVolume, setPoolVolume] = useState(null);
@@ -146,11 +163,18 @@ export const PHProvider = ({ children }) => {
         const loadDeviceState = async () => {
             if (!user?.uid) {
                 setHasConfiguredDevice(false);
+                setRegisteredDevice({ uid: null, deviceId: null, resolved: false });
                 return;
             }
 
+            setHasConfiguredDevice(false);
             const linkedDeviceIds = Array.isArray(userConfig?.linkedDeviceIds) ? userConfig.linkedDeviceIds : [];
             if (linkedDeviceIds.length > 0) {
+                const storedDeviceId = window.localStorage.getItem('esp32_device_id');
+                const deviceId = linkedDeviceIds.includes(storedDeviceId)
+                    ? storedDeviceId
+                    : linkedDeviceIds[0];
+                setRegisteredDevice({ uid: user.uid, deviceId, resolved: true });
                 setHasConfiguredDevice(true);
                 return;
             }
@@ -161,13 +185,22 @@ export const PHProvider = ({ children }) => {
                     getDocs(query(collection(db, 'devices'), where('userId', '==', user.uid))),
                 ]);
 
-                const hasArrayDevices =
-                    linkedByArrayResult.status === 'fulfilled' && !linkedByArrayResult.value.empty;
-                const hasLegacyDevices =
-                    linkedLegacyResult.status === 'fulfilled' && !linkedLegacyResult.value.empty;
+                const deviceIds = new Set();
+                if (linkedByArrayResult.status === 'fulfilled') {
+                    linkedByArrayResult.value.forEach((device) => deviceIds.add(device.id));
+                }
+                if (linkedLegacyResult.status === 'fulfilled') {
+                    linkedLegacyResult.value.forEach((device) => deviceIds.add(device.id));
+                }
 
-                setHasConfiguredDevice(hasArrayDevices || hasLegacyDevices);
+                const storedDeviceId = window.localStorage.getItem('esp32_device_id');
+                const deviceId = deviceIds.has(storedDeviceId)
+                    ? storedDeviceId
+                    : deviceIds.values().next().value || null;
+                setRegisteredDevice({ uid: user.uid, deviceId, resolved: true });
+                setHasConfiguredDevice(Boolean(deviceId));
             } catch {
+                setRegisteredDevice({ uid: user.uid, deviceId: null, resolved: true });
                 setHasConfiguredDevice(false);
             }
         };
@@ -177,12 +210,22 @@ export const PHProvider = ({ children }) => {
 
     useEffect(() => {
         const handleDeviceStateUpdate = (event) => {
-            setHasConfiguredDevice(Boolean(event?.detail?.hasDevice));
+            const { hasDevice, deviceId, uid } = event?.detail || {};
+            if (uid && uid !== user?.uid) {
+                return;
+            }
+
+            setHasConfiguredDevice(Boolean(hasDevice));
+            setRegisteredDevice({
+                uid: user?.uid || null,
+                deviceId: hasDevice ? deviceId || null : null,
+                resolved: true
+            });
         };
 
         window.addEventListener('device-registration:updated', handleDeviceStateUpdate);
         return () => window.removeEventListener('device-registration:updated', handleDeviceStateUpdate);
-    }, []);
+    }, [user?.uid]);
 
     const openDeviceRegistrationModal = useCallback(() => {
         window.dispatchEvent(new CustomEvent('device-registration:open'));
@@ -314,14 +357,14 @@ export const PHProvider = ({ children }) => {
         if (!user?.uid) return false;
 
         try {
-            const isConnected = await checkESP32Connection(user.uid);
+            const isConnected = await checkESP32Connection(user.uid, deviceId);
             setEsp32Connected(isConnected);
             return isConnected;
         } catch {
             setEsp32Connected(false);
             return false;
         }
-    }, [user?.uid]);
+    }, [deviceId, user?.uid]);
 
     const handleDataReceived = useCallback(
         (phData) => {
@@ -333,12 +376,24 @@ export const PHProvider = ({ children }) => {
                 }
 
                 // ESP32 is online (heartbeat received)
-                setLastDataReceived(new Date(phData.timestamp));
+                if (phData.timestamp !== null && phData.timestamp !== undefined) {
+                    const receivedAt = phData.timestamp instanceof Date
+                        ? phData.timestamp
+                        : new Date(phData.timestamp);
+                    if (Number.isFinite(receivedAt.getTime())) {
+                        setLastDataReceived(receivedAt);
+                    }
+                }
                 setEsp32Connected(Boolean(phData.isRecent));
                 console.log('[PHContext] ESP32 connected:', phData.isRecent, 'Sensor connected:', !phData.sensorDisconnected);
 
                 // Check if sensor is disconnected
-                if (phData.sensorDisconnected || !Number.isFinite(Number(phData.ph))) {
+                if (
+                    phData.sensorDisconnected ||
+                    phData.ph === null ||
+                    phData.ph === undefined ||
+                    !Number.isFinite(Number(phData.ph))
+                ) {
                     console.log('[PHContext] Sensor disconnected or invalid pH');
                     setSensorConnected(false);
                     // Don't update pH value, keep showing last valid reading or default
@@ -369,7 +424,9 @@ export const PHProvider = ({ children }) => {
             return undefined;
         }
 
-        const unsubscribe = subscribeToPHData(user.uid, handleDataReceived);
+        setLastDataReceived(null);
+        setEsp32Connected(false);
+        const unsubscribe = subscribeToPHData(user.uid, handleDataReceived, deviceId);
         checkConnection();
 
         // Chequear conexión cada 20 segundos
@@ -381,7 +438,7 @@ export const PHProvider = ({ children }) => {
             unsubscribe();
             clearInterval(connectionCheckInterval);
         };
-    }, [checkConnection, handleDataReceived, user?.uid]);
+    }, [checkConnection, deviceId, handleDataReceived, user?.uid]);
 
     const contextValue = useMemo(
         () => ({

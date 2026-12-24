@@ -27,10 +27,10 @@ const DeviceRegistration = () => {
   const [isResettingWifi, setIsResettingWifi] = useState(false);
   const [showQRGenerator, setShowQRGenerator] = useState(false);
 
-  const notifyDeviceState = (hasDevice) => {
+  const notifyDeviceState = (hasDevice, deviceId = null) => {
     window.dispatchEvent(
       new CustomEvent('device-registration:updated', {
-        detail: { hasDevice }
+        detail: { hasDevice, deviceId, uid: user?.uid }
       })
     );
   };
@@ -80,14 +80,15 @@ const DeviceRegistration = () => {
       }
 
       const devices = Array.from(merged.values());
+      const storedDeviceId = localStorage.getItem('esp32_device_id');
+      const selectedDevice = devices.find((device) => device.id === storedDeviceId) || devices[0] || null;
       setRegisteredDevices(devices);
-      notifyDeviceState(devices.length > 0);
-
-      if (devices.length > 0) {
-        localStorage.setItem('esp32_device_id', devices[0].id);
+      if (selectedDevice) {
+        localStorage.setItem('esp32_device_id', selectedDevice.id);
       } else {
         localStorage.removeItem('esp32_device_id');
       }
+      notifyDeviceState(Boolean(selectedDevice), selectedDevice?.id || null);
     } catch (error) {
       console.error('Error cargando dispositivos:', error);
     }
