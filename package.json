@@ -7,6 +7,7 @@
     "dev": "vite",
     "dev:mobile": "vite --host",
     "build": "vite build",
+    "build:android:release": "npm run build && npx cap sync android && cd android && gradlew.bat assembleRelease",
     "lint": "eslint .",
     "preview": "vite preview",
     "start-local-esp32-proxy": "node local-esp32-proxy.js",

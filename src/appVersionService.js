@@ -22,6 +22,17 @@ const normalizeVersionForFilename = (version) => {
   return cleanVersion || 'latest';
 };
 
+const getZipDownloadUrl = (data) => {
+  const candidate = data.zipUrl || data.updateUrl || '';
+  if (!candidate) return '';
+
+  try {
+    return new URL(candidate).pathname.toLowerCase().endsWith('.zip') ? candidate : '';
+  } catch {
+    return '';
+  }
+};
+
 export const getLatestAppVersion = async () => {
   const versionDoc = await getDoc(doc(db, APP_VERSION_COLLECTION, LATEST_VERSION_DOCUMENT));
 
@@ -35,7 +46,7 @@ export const getLatestAppVersion = async () => {
   return {
     version,
     apkUrl: data.apkUrl || data.url || '',
-    zipUrl: data.zipUrl || data.updateUrl || data.url || '',
+    zipUrl: getZipDownloadUrl(data),
     changelog: data.changelog || data.releaseNotes || 'Nueva version disponible',
     mandatory: data.mandatory || data.forceUpdate || false,
     releaseDate: data.releaseDate || data.updatedAt || null,
