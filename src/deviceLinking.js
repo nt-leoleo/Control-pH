@@ -8,7 +8,8 @@ import {
   updateDoc,
   deleteField
 } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import { ref, update } from 'firebase/database';
+import { auth, database, db } from './firebase';
 
 export const DEVICE_ID_REGEX = /^[A-Z0-9_-]{6,64}$/;
 const DEFAULT_DEVICE_NAME = 'Piscina principal';
@@ -126,10 +127,16 @@ export const syncSharedDeviceLink = async ({ uid, userEmail, deviceId, deviceNam
   const deviceRef = doc(db, 'devices', deviceId);
   const now = new Date();
   const resolvedName = (deviceName || '').trim() || DEFAULT_DEVICE_NAME;
+  let primaryUserId = uid;
 
+  let syncResult = { synced: false };
   try {
     const deviceDoc = await getDoc(deviceRef);
     if (deviceDoc.exists()) {
+      const existingUserId = deviceDoc.data()?.userId;
+      if (typeof existingUserId === 'string' && existingUserId) {
+        primaryUserId = existingUserId;
+      }
       await updateDoc(deviceRef, {
         userIds: arrayUnion(uid),
         updatedAt: now,
@@ -149,7 +156,7 @@ export const syncSharedDeviceLink = async ({ uid, userEmail, deviceId, deviceNam
       });
     }
 
-    return { synced: true };
+    syncResult = { synced: true };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       try {
@@ -157,18 +164,28 @@ export const syncSharedDeviceLink = async ({ uid, userEmail, deviceId, deviceNam
           deviceId,
           deviceName: resolvedName
         });
-        return { synced: true, via: 'cloud-function-fallback' };
+        syncResult = { synced: true, via: 'cloud-function-fallback' };
       } catch {
-        return {
+        syncResult = {
           synced: false,
           warning:
             'No se pudo actualizar el registro compartido del dispositivo. Verifica permisos de Firestore y despliegue de Cloud Functions.'
         };
       }
+    } else {
+      throw error;
     }
 
-    throw error;
   }
+
+  await update(ref(database, `devices/${deviceId}`), {
+    userId: primaryUserId,
+    [`userIds/${uid}`]: true,
+    name: resolvedName,
+    lastSeen: Date.now()
+  });
+
+  return syncResult;
 };
 
 export const syncSharedDeviceUnlink = async ({ uid, deviceId }) => {
@@ -198,6 +215,15 @@ export const syncSharedDeviceUnlink = async ({ uid, deviceId }) => {
     } else if (deviceData.userId === uid) {
       await deleteDoc(deviceRef);
     }
+
+    const remainingUserIds = linkedUserIds.filter((linkedUserId) => linkedUserId !== uid);
+    const sharedDeviceUpdates = {
+      [`userIds/${uid}`]: null
+    };
+    if (deviceData.userId === uid) {
+      sharedDeviceUpdates.userId = remainingUserIds[0] || null;
+    }
+    await update(ref(database, `devices/${deviceId}`), sharedDeviceUpdates);
 
     return { synced: true };
   } catch (error) {

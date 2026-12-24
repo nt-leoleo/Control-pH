@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { db } from './firebase';
 import { useAuth } from './useAuth';
+import { publishDeviceConfiguration } from './deviceConfiguration';
 import {
   DEVICE_ID_REGEX,
   normalizeDeviceId,
@@ -16,7 +17,7 @@ import { sendWifiResetCommand, waitForCommandConfirmation } from './esp32Communi
 import './DeviceRegistration.css';
 
 const DeviceRegistration = () => {
-  const { user } = useAuth();
+  const { user, userConfig } = useAuth();
   const [deviceId, setDeviceId] = useState('');
   const [deviceName, setDeviceName] = useState('Piscina Principal');
   const [isRegistering, setIsRegistering] = useState(false);
@@ -223,6 +224,7 @@ const DeviceRegistration = () => {
         deviceName,
         source: 'web-app'
       });
+      await publishDeviceConfiguration(normalizedDeviceId, userConfig || {});
 
       localStorage.setItem('esp32_device_id', normalizedDeviceId);
       await loadUserDevices();
