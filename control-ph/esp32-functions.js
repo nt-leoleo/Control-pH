@@ -10,6 +10,78 @@ const admin = require("firebase-admin");
 // Usar la instancia de admin ya inicializada
 const firestore = admin.firestore();
 const realtimeDb = admin.database();
+const lastRecordedPHMinuteByDevice = new Map();
+
+async function recordPHMinuteReading(deviceId, sensorData, eventTime) {
+  if (sensorData.offlineMode === true || sensorData.isRecent === false) {
+    return false;
+  }
+
+  if (
+    sensorData.ph === null ||
+    sensorData.ph === undefined ||
+    (typeof sensorData.ph === 'string' && sensorData.ph.trim() === '')
+  ) {
+    return false;
+  }
+
+  const ph = Number(sensorData.ph);
+  if (!Number.isFinite(ph) || ph < 0 || ph > 14) {
+    return false;
+  }
+
+  const eventTimestamp = Date.parse(eventTime);
+  const timestamp = Number.isFinite(eventTimestamp) ? eventTimestamp : Date.now();
+  const minuteTimestamp = Math.floor(timestamp / 60000) * 60000;
+  const minuteDate = new Date(minuteTimestamp);
+  const minuteKey = [
+    minuteDate.getUTCFullYear(),
+    String(minuteDate.getUTCMonth() + 1).padStart(2, '0'),
+    String(minuteDate.getUTCDate()).padStart(2, '0'),
+    String(minuteDate.getUTCHours()).padStart(2, '0'),
+    String(minuteDate.getUTCMinutes()).padStart(2, '0'),
+  ].join('');
+
+  if (lastRecordedPHMinuteByDevice.get(deviceId) === minuteKey) {
+    return false;
+  }
+
+  const dayTimestamp = Date.UTC(
+    minuteDate.getUTCFullYear(),
+    minuteDate.getUTCMonth(),
+    minuteDate.getUTCDate()
+  );
+  const deviceRef = firestore.collection('devices').doc(deviceId);
+  const minuteRef = deviceRef.collection('phMinuteReadings').doc(minuteKey);
+  const dailyRef = deviceRef.collection('phDailyReadings').doc(minuteKey.slice(0, 8));
+
+  const recorded = await firestore.runTransaction(async (transaction) => {
+    const minuteSnapshot = await transaction.get(minuteRef);
+    if (minuteSnapshot.exists) {
+      return false;
+    }
+
+    const dailySnapshot = await transaction.get(dailyRef);
+    const dailyData = dailySnapshot.exists ? dailySnapshot.data() : {};
+    const sum = Number(dailyData.sum || 0) + ph;
+    const count = Number(dailyData.count || 0) + 1;
+
+    transaction.create(minuteRef, {
+      timestamp: minuteTimestamp,
+      value: ph,
+    });
+    transaction.set(dailyRef, {
+      timestamp: dayTimestamp,
+      sum,
+      count,
+      average: sum / count,
+    }, { merge: true });
+    return true;
+  });
+
+  lastRecordedPHMinuteByDevice.set(deviceId, minuteKey);
+  return recorded;
+}
 
 /**
  * Resolver userIds vinculados a un deviceId
@@ -139,6 +211,14 @@ exports.esp32_receiveSensorData = onRequest({ invoker: 'public' }, async (req, r
         ...sensorPayload,
         fallback: true
       });
+    }
+
+    if (userIds.length > 0) {
+      try {
+        await recordPHMinuteReading(deviceId, sensorPayload, new Date().toISOString());
+      } catch (error) {
+        console.error(`[PH HISTORY] No se pudo guardar la lectura de ${deviceId}:`, error);
+      }
     }
     
     res.json({ success: true, message: 'Data received', userIds });
@@ -426,6 +506,12 @@ exports.syncSharedSensorData = onValueWritten(
     });
     
     await realtimeDb.ref().update(updates);
+
+    try {
+      await recordPHMinuteReading(deviceId, sensorData, event.time);
+    } catch (error) {
+      console.error(`[PH HISTORY] No se pudo guardar la lectura de ${deviceId}:`, error);
+    }
     
     console.log(`[SYNC] Datos sincronizados para ${userIds.length} usuario(s)`);
     return null;

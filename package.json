@@ -8,6 +8,7 @@
     "dev:mobile": "vite --host",
     "build": "vite build",
     "lint": "eslint .",
+    "test:chart-utils": "node --test tests/phChartUtils.test.js",
     "preview": "vite preview",
     "start-local-esp32-proxy": "node local-esp32-proxy.js",
     "init-version": "node scripts/init-app-version.js",

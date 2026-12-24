@@ -27,6 +27,48 @@ exports.esp32_getCommand = esp32Functions.esp32_getCommand;
 exports.esp32_confirmCommand = esp32Functions.esp32_confirmCommand;
 exports.syncSharedSensorData = esp32Functions.syncSharedSensorData;
 
+async function deleteExpiredPHReadings(collectionName, cutoff) {
+  let deletedCount = 0;
+
+  while (true) {
+    const expiredReadings = await firestore
+      .collectionGroup(collectionName)
+      .where('timestamp', '<', cutoff)
+      .orderBy('timestamp', 'asc')
+      .limit(400)
+      .get();
+
+    if (expiredReadings.empty) {
+      return deletedCount;
+    }
+
+    const batch = firestore.batch();
+    expiredReadings.docs.forEach((reading) => batch.delete(reading.ref));
+    await batch.commit();
+    deletedCount += expiredReadings.size;
+  }
+}
+
+exports.cleanupPHHistory = onSchedule(
+  { schedule: 'every day 03:00', timeZone: 'UTC', timeoutSeconds: 540 },
+  async () => {
+    const now = Date.now();
+    const deletedMinuteReadings = await deleteExpiredPHReadings(
+      'phMinuteReadings',
+      now - 48 * 60 * 60 * 1000
+    );
+    const deletedDailyReadings = await deleteExpiredPHReadings(
+      'phDailyReadings',
+      now - 365 * 24 * 60 * 60 * 1000
+    );
+
+    logger.info('Limpieza de historial de pH completada', {
+      deletedMinuteReadings,
+      deletedDailyReadings,
+    });
+  }
+);
+
 /**
  * Actualiza el documento latest en app-versions (para OTA)
  */
