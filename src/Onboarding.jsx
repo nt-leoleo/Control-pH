@@ -9,10 +9,6 @@ import {
 } from './deviceLinking';
 import ConfirmDialog from './ConfirmDialog';
 import QRScanner from './QRScanner';
-import WiFiConfig from './WiFiConfig';
-import BluetoothDeviceConfigModal from './BluetoothDeviceConfigModal';
-import { QRCodeSVG } from 'qrcode.react';
-import { subscribeToPHData } from './esp32Communication-firebase';
 import { publishDeviceConfiguration } from './deviceConfiguration';
 import './Onboarding.css';
 
@@ -47,12 +43,6 @@ const Onboarding = () => {
   const [showManualInput, setShowManualInput] = useState(false);
   const [pendingDeviceId, setPendingDeviceId] = useState('');
   const [showDetectedDeviceModal, setShowDetectedDeviceModal] = useState(false);
-  const [showWiFiConfigModal, setShowWiFiConfigModal] = useState(false);
-  const [showBluetoothConfigModal, setShowBluetoothConfigModal] = useState(false);
-  const [pendingWifiConfig, setPendingWifiConfig] = useState(null);
-  const [configuredSsid, setConfiguredSsid] = useState('');
-  const [showSetupSummary, setShowSetupSummary] = useState(false);
-  const [waitingForHeartbeat, setWaitingForHeartbeat] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -267,16 +257,6 @@ const Onboarding = () => {
       return;
     }
 
-    // En step 3, si hay deviceId pero no está configurado WiFi, mostrar modal
-    const wifiConfiguredDeviceId = normalizeDeviceId(
-      localStorage.getItem('esp32_wifi_configured_device_id') || ''
-    );
-    const wifiAlreadyConfigured = wifiConfiguredDeviceId && wifiConfiguredDeviceId === normalizeDeviceId(deviceId);
-    if (step === TOTAL_STEPS && deviceId && !wifiAlreadyConfigured && !showSetupSummary) {
-      setShowWiFiConfigModal(true);
-      return;
-    }
-
     await finishOnboarding(false);
   };
 
@@ -298,8 +278,6 @@ const Onboarding = () => {
       setShowQRScanner(false);
       setShowManualInput(false);
       setError({ type: 'success', message: 'Device ID escaneado correctamente' });
-      // Mostrar modal de configuración WiFi
-      setShowWiFiConfigModal(true);
     } else {
       setError({ type: 'error', message: 'El código QR no contiene un Device ID válido' });
       setShowQRScanner(false);
@@ -320,34 +298,6 @@ const Onboarding = () => {
     setShowDetectedDeviceModal(false);
     localStorage.removeItem('pending_device_id');
     setPendingDeviceId('');
-  };
-
-  const handleWiFiConfigContinue = ({ ssid, password }) => {
-    setPendingWifiConfig({ ssid, password });
-    setShowWiFiConfigModal(false);
-    setShowBluetoothConfigModal(true);
-  };
-
-  const handleWiFiConfigSuccess = (ssid) => {
-    setConfiguredSsid(ssid);
-    if (deviceId) {
-      localStorage.setItem('esp32_wifi_configured_device_id', normalizeDeviceId(deviceId));
-    }
-    setShowBluetoothConfigModal(false);
-    setPendingWifiConfig(null);
-    setWaitingForHeartbeat(true);
-    const timeout = setTimeout(() => {
-      setWaitingForHeartbeat(false);
-      setShowSetupSummary(true);
-    }, 90000);
-    const unsubscribe = subscribeToPHData(user?.uid, (data) => {
-      if (data?.isRecent) {
-        clearTimeout(timeout);
-        unsubscribe();
-        setWaitingForHeartbeat(false);
-        setShowSetupSummary(true);
-      }
-    }, deviceId);
   };
 
   return (
@@ -500,92 +450,59 @@ const Onboarding = () => {
                 placeholder="Crea un nombre para tu piscina"
               />
 
-              {waitingForHeartbeat ? (
-                <div className="onboarding-waiting-heartbeat">
-                  <div className="onboarding-spinner"></div>
-                  <p className="onboarding-instruction-main">Conectando dispositivo...</p>
-                  <p className="onboarding-instruction-detail">
-                    El ESP32 está reiniciándose y conectándose a <strong>{configuredSsid}</strong>.
-                    Esto puede tomar hasta 30 segundos.
-                  </p>
-                </div>
-              ) : !showSetupSummary ? (
-                <div className="onboarding-device-instructions">
-                  <p className="onboarding-instruction-main">
-                    Escanea el código QR
-                  </p>
-                  <p className="onboarding-instruction-detail">
-                    (El código QR está en la parte de abajo de la caja del dispositivo)
-                  </p>
-                  <p className="onboarding-instruction-detail">
-                    La app te guiara por Bluetooth, sin conectarte manualmente a redes del dispositivo.
-                  </p>
-                  
-                  <button
-                    type="button"
-                    className="onboarding-qr-btn-large"
-                    onClick={() => setShowQRScanner(true)}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-                      <circle cx="12" cy="13" r="4"></circle>
+              <div className="onboarding-device-instructions">
+                <p className="onboarding-instruction-main">
+                  Vincula tu dispositivo
+                </p>
+                <p className="onboarding-instruction-detail">
+                  Escanea el código QR de la caja o ingresa el ID manualmente. Al finalizar, irás directamente a Control Pileta.
+                </p>
+
+                <button
+                  type="button"
+                  className="onboarding-qr-btn-large"
+                  onClick={() => setShowQRScanner(true)}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                    <circle cx="12" cy="13" r="4"></circle>
+                  </svg>
+                  Escanear código QR
+                </button>
+
+                {deviceId && (
+                  <div className="onboarding-scanned-id">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
-                    Escanear código QR
-                  </button>
+                    <span>ID: {deviceId}</span>
+                  </div>
+                )}
 
-                  {deviceId && (
-                    <div className="onboarding-scanned-id">
+                <div className="onboarding-divider">
+                  <span>O</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="onboarding-manual-btn"
+                  onClick={() => setShowManualInput(!showManualInput)}
+                >
+                  {showManualInput ? (
+                    <>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="20 6 9 17 4 12"></polyline>
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
                       </svg>
-                      <span>ID: {deviceId}</span>
-                    </div>
+                      Cancelar ingreso manual
+                    </>
+                  ) : (
+                    'Pon el código ID manualmente'
                   )}
+                </button>
+              </div>
 
-                  <div className="onboarding-divider">
-                    <span>O</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="onboarding-manual-btn"
-                    onClick={() => setShowManualInput(!showManualInput)}
-                  >
-                    {showManualInput ? (
-                      <>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <line x1="18" y1="6" x2="6" y2="18"></line>
-                          <line x1="6" y1="6" x2="18" y2="18"></line>
-                        </svg>
-                        Cancelar ingreso manual
-                      </>
-                    ) : (
-                      'Pon el código ID manualmente'
-                    )}
-                  </button>
-                </div>
-              ) : (
-                <div className="onboarding-setup-summary">
-                  <p className="onboarding-instruction-main">
-                    ¡Configuración completada!
-                  </p>
-                  <div className="setup-qr-container">
-                    <QRCodeSVG value={`Device ID: ${deviceId}\nNetwork: ${configuredSsid}`} size={150} />
-                  </div>
-                  <div className="setup-info">
-                    <div className="setup-info-item">
-                      <span className="setup-label">ID del dispositivo:</span>
-                      <span className="setup-value">{deviceId}</span>
-                    </div>
-                    <div className="setup-info-item">
-                      <span className="setup-label">Red conectada:</span>
-                      <span className="setup-value">{configuredSsid}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {showManualInput && !showSetupSummary && (
+              {showManualInput && (
                 <div className="onboarding-manual-input-section">
                   <label className="onboarding-label" htmlFor="deviceIdInput">
                     Código ID del dispositivo
@@ -633,20 +550,6 @@ const Onboarding = () => {
           onClose={() => setShowQRScanner(false)}
         />
       )}
-
-      <WiFiConfig
-        isOpen={showWiFiConfigModal}
-        onClose={() => setShowWiFiConfigModal(false)}
-        onContinue={handleWiFiConfigContinue}
-      />
-
-      <BluetoothDeviceConfigModal
-        isOpen={showBluetoothConfigModal}
-        onClose={() => setShowBluetoothConfigModal(false)}
-        ssid={pendingWifiConfig?.ssid || ''}
-        password={pendingWifiConfig?.password || ''}
-        onSuccess={handleWiFiConfigSuccess}
-      />
 
       <ConfirmDialog
         isOpen={showDetectedDeviceModal}
