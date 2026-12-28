@@ -25,6 +25,25 @@
   text-align: center;
 }
 
+.chartRangeSelector {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0 0 0.55rem;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.chartRangeSelector select {
+  max-width: 10rem;
+  padding: 0.38rem 0.65rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.55rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+}
+
 .chartContainer h3 {
   margin: 0;
   font-size: 1rem;
