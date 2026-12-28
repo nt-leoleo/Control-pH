@@ -13,6 +13,7 @@ import WiFiConfig from './WiFiConfig';
 import BluetoothDeviceConfigModal from './BluetoothDeviceConfigModal';
 import { QRCodeSVG } from 'qrcode.react';
 import { subscribeToPHData } from './esp32Communication-firebase';
+import { publishDeviceConfiguration } from './deviceConfiguration';
 import './Onboarding.css';
 
 const TOTAL_STEPS = 3;
@@ -38,7 +39,7 @@ const Onboarding = () => {
   const [acdType, setAcdType] = useState('muriatic');
   const [pumpFlow, setPumpFlow] = useState('1.5');
   const [idealPH, setIdealPH] = useState('7.4');
-  const [tolerance, setTolerance] = useState('0.3');
+  const [tolerance, setTolerance] = useState('0.4');
   const [deviceId, setDeviceId] = useState('');
   const [deviceName, setDeviceName] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -90,8 +91,16 @@ const Onboarding = () => {
       return;
     }
 
+    if (!currentDeviceId) {
+      setDeviceId(pendingDeviceId);
+      localStorage.removeItem('pending_device_id');
+      setPendingDeviceId('');
+      setError({ type: 'success', message: 'El ID del ESP32 se completó automáticamente.' });
+      return;
+    }
+
     setShowDetectedDeviceModal(true);
-  }, [deviceId, pendingDeviceId, step]);
+  }, [deviceId, pendingDeviceId, setError, step]);
 
   const summaryRange = useMemo(() => {
     const center = parseFloat(idealPH) || 7.4;
@@ -105,16 +114,16 @@ const Onboarding = () => {
   const validateStep = () => {
     if (step === 1) {
       const parsedVolume = parseFloat(poolVol);
-      if (Number.isNaN(parsedVolume) || parsedVolume <= 0) {
-        setError({ type: 'error', message: 'Ingresa los litros de la piscina.' });
+      if (Number.isNaN(parsedVolume) || parsedVolume < 1000 || parsedVolume > 10000000) {
+        setError({ type: 'error', message: 'Ingresa un volumen de piscina entre 1000 y 10000000 litros.' });
         return false;
       }
     }
 
     if (step === 2) {
       const parsedFlow = parseFloat(pumpFlow);
-      if (Number.isNaN(parsedFlow) || parsedFlow <= 0) {
-        setError({ type: 'error', message: 'El caudal debe ser mayor a 0.' });
+      if (Number.isNaN(parsedFlow) || parsedFlow <= 0 || parsedFlow > 20) {
+        setError({ type: 'error', message: 'El caudal debe estar entre 0 y 20 L/h.' });
         return false;
       }
     }
@@ -123,13 +132,13 @@ const Onboarding = () => {
       const target = parseFloat(idealPH);
       const range = parseFloat(tolerance);
 
-      if (Number.isNaN(target) || target < 0 || target > 14) {
-        setError({ type: 'error', message: 'El pH objetivo debe estar entre 0 y 14.' });
+      if (Number.isNaN(target) || target < 6.5 || target > 8.5) {
+        setError({ type: 'error', message: 'El pH objetivo debe estar entre 6.5 y 8.5.' });
         return false;
       }
 
-      if (Number.isNaN(range) || range <= 0 || range > 5) {
-        setError({ type: 'error', message: 'La tolerancia debe estar entre 0.1 y 5.' });
+      if (Number.isNaN(range) || range <= 0 || range > 1) {
+        setError({ type: 'error', message: 'La tolerancia debe estar entre 0.1 y 1.' });
         return false;
       }
 
@@ -225,6 +234,21 @@ const Onboarding = () => {
       });
 
       await setIsConfigured(true);
+      if (!skipDeviceRegistration && deviceId) {
+        await publishDeviceConfiguration(deviceId, {
+          isConfigured: true,
+          dosingMode: 'automatic',
+          pools: [firstPool],
+          currentPoolId: '1',
+          poolVolume: parseFloat(poolVol),
+          alkalinity: parseFloat(alkLevel),
+          chlorineType: chlorType,
+          acidType: acdType,
+          pumpFlowRate: parseFloat(pumpFlow),
+          phTolerance: parseFloat(idealPH),
+          phToleranceRange: parseFloat(tolerance)
+        });
+      }
     } catch (error) {
       setError({ type: 'error', message: `No se pudo guardar la configuracion: ${error.message}` });
       setIsSaving(false);
@@ -244,7 +268,11 @@ const Onboarding = () => {
     }
 
     // En step 3, si hay deviceId pero no está configurado WiFi, mostrar modal
-    if (step === TOTAL_STEPS && deviceId && !showSetupSummary) {
+    const wifiConfiguredDeviceId = normalizeDeviceId(
+      localStorage.getItem('esp32_wifi_configured_device_id') || ''
+    );
+    const wifiAlreadyConfigured = wifiConfiguredDeviceId && wifiConfiguredDeviceId === normalizeDeviceId(deviceId);
+    if (step === TOTAL_STEPS && deviceId && !wifiAlreadyConfigured && !showSetupSummary) {
       setShowWiFiConfigModal(true);
       return;
     }
@@ -302,6 +330,9 @@ const Onboarding = () => {
 
   const handleWiFiConfigSuccess = (ssid) => {
     setConfiguredSsid(ssid);
+    if (deviceId) {
+      localStorage.setItem('esp32_wifi_configured_device_id', normalizeDeviceId(deviceId));
+    }
     setShowBluetoothConfigModal(false);
     setPendingWifiConfig(null);
     setWaitingForHeartbeat(true);
@@ -338,6 +369,8 @@ const Onboarding = () => {
               id="poolVolume"
               className="onboarding-input"
               type="number"
+              min="1000"
+              max="10000000"
               step="100"
               value={poolVol}
               onChange={(e) => setPoolVol(e.target.value)}
@@ -378,6 +411,11 @@ const Onboarding = () => {
               <option value="calcium-hypochlorite">Hipoclorito de calcio</option>
               <option value="chlorine-gas">Cloro gas</option>
             </select>
+            {chlorType === 'chlorine-gas' && (
+              <p className="onboarding-help-small">
+                El cloro gas baja el pH; por seguridad, el ajuste automático local no se habilitará con este producto.
+              </p>
+            )}
 
             <label className="onboarding-label" htmlFor="lowerPhProduct">
               Para bajar pH
@@ -399,6 +437,8 @@ const Onboarding = () => {
               id="pumpFlowInput"
               className="onboarding-input"
               type="number"
+              min="0.1"
+              max="20"
               step="0.1"
               value={pumpFlow}
               onChange={(e) => setPumpFlow(e.target.value)}
@@ -420,6 +460,8 @@ const Onboarding = () => {
               id="idealPhInput"
               className="onboarding-input"
               type="number"
+              min="6.5"
+              max="8.5"
               step="0.1"
               value={idealPH}
               onChange={(e) => setIdealPH(e.target.value)}
@@ -432,6 +474,8 @@ const Onboarding = () => {
               id="toleranceInput"
               className="onboarding-input"
               type="number"
+              min="0.1"
+              max="1"
               step="0.1"
               value={tolerance}
               onChange={(e) => setTolerance(e.target.value)}

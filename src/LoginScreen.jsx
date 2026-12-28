@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from './useAuth';
 import './LoginScreen.css';
 
@@ -49,6 +50,10 @@ const LoginScreen = () => {
             </svg>
             {loading ? 'Cargando...' : 'Continuar con Google'}
           </button>
+
+          <Link className="device-setup-login-link" to="/setup">
+            Primero configurar WiFi del ESP32
+          </Link>
 
           {loginError && <p className="login-error">{loginError}</p>}
 

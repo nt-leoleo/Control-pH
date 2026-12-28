@@ -3,6 +3,7 @@ import { validatePHValue, validateTolerance, validateToleranceRange, logError, E
 import { subscribeToPHData, checkESP32Connection } from './esp32Communication-firebase';
 import { collection, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import { db } from './firebase';
+import { publishDeviceConfiguration } from './deviceConfiguration';
 import { useAuth } from './useAuth';
 
 export const PHContext = createContext(null);
@@ -97,7 +98,7 @@ export const PHProvider = ({ children }) => {
     const [chlorineType, setChlorineType] = useState('sodium-hypochlorite');
     const [acidType, setAcidType] = useState('muriatic');
     const [phTolerance, setPhTolerance] = useState(7.4);
-    const [phToleranceRange, setPhToleranceRange] = useState(0.5);
+    const [phToleranceRange, setPhToleranceRange] = useState(0.4);
     const [dosingMode, setDosingMode] = useState('automatic');
     const [ph, setPH] = useState(7.4);
     const [phHistory, setPhHistory] = useState([]);
@@ -318,16 +319,29 @@ export const PHProvider = ({ children }) => {
 
             try {
                 await updateUserConfig(configUpdate);
-            } catch {
+                const mergedConfig = { ...userConfig, ...configUpdate };
+                const deviceIds = [...new Set([
+                    deviceId,
+                    ...(Array.isArray(mergedConfig.linkedDeviceIds) ? mergedConfig.linkedDeviceIds : [])
+                ].filter(Boolean))];
+                await Promise.all(deviceIds.map((linkedDeviceId) =>
+                    publishDeviceConfiguration(linkedDeviceId, mergedConfig)
+                ));
+            } catch (error) {
+                logError('DEVICE_CONFIG_SYNC_ERROR', error.message, configUpdate);
                 try {
                     const currentConfig = JSON.parse(localStorage.getItem('poolConfig') || '{}');
                     localStorage.setItem('poolConfig', JSON.stringify({ ...currentConfig, ...configUpdate }));
                 } catch (localError) {
                     logError('CONFIG_SAVE_ERROR', localError.message, configUpdate);
                 }
+                setError({
+                    type: 'warning',
+                    message: 'La configuracion no se pudo sincronizar por completo con Firebase y el ESP32.'
+                });
             }
         },
-        [updateUserConfig, user]
+        [deviceId, updateUserConfig, user, userConfig]
     );
 
     const updatePhHistory = useCallback((nextPhValue) => {
@@ -555,6 +569,7 @@ export const PHProvider = ({ children }) => {
             setSensorConnected,
             lastDataReceived,
             setLastDataReceived,
+            deviceId,
             ph,
             setPH: safePHSet,
             phTolerance,
@@ -584,6 +599,7 @@ export const PHProvider = ({ children }) => {
             checkConnection,
             chlorineType,
             dosingHistory,
+            deviceId,
             dosingMode,
             ensureDeviceConfigured,
             error,

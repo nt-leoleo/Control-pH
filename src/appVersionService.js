@@ -22,6 +22,17 @@ const normalizeVersionForFilename = (version) => {
   return cleanVersion || 'latest';
 };
 
+const getZipDownloadUrl = (data) => {
+  const candidate = data.zipUrl || data.updateUrl || '';
+  if (!candidate) return '';
+
+  try {
+    return new URL(candidate).pathname.toLowerCase().endsWith('.zip') ? candidate : '';
+  } catch {
+    return '';
+  }
+};
+
 const getVersionFromDocument = (versionDoc) => {
   if (!versionDoc.exists()) {
     throw new Error('No existe app-versions/latest en Firestore.');
@@ -33,7 +44,7 @@ const getVersionFromDocument = (versionDoc) => {
   return {
     version,
     apkUrl: data.apkUrl || data.url || '',
-    zipUrl: data.zipUrl || data.updateUrl || data.url || '',
+    zipUrl: getZipDownloadUrl(data),
     changelog: data.changelog || data.releaseNotes || 'Nueva version disponible',
     mandatory: data.mandatory || data.forceUpdate || false,
     releaseDate: data.releaseDate || data.updatedAt || null,

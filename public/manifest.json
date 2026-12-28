@@ -13,16 +13,58 @@
   "categories": ["utilities", "productivity", "lifestyle"],
   "icons": [
     {
-      "src": "/favicon.png",
-      "sizes": "192x192",
+      "src": "/icons/icon-48.png",
       "type": "image/png",
-      "purpose": "any maskable"
+      "sizes": "48x48",
+      "purpose": "any"
     },
     {
-      "src": "/favicon.png",
-      "sizes": "512x512",
+      "src": "/icons/icon-72.png",
       "type": "image/png",
-      "purpose": "any maskable"
+      "sizes": "72x72",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-96.png",
+      "type": "image/png",
+      "sizes": "96x96",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-128.png",
+      "type": "image/png",
+      "sizes": "128x128",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-256.png",
+      "type": "image/png",
+      "sizes": "256x256",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
     }
   ],
   "screenshots": [
@@ -47,14 +89,14 @@
       "short_name": "pH",
       "description": "Ver medición actual de pH",
       "url": "/#ph",
-      "icons": [{ "src": "/favicon.png", "sizes": "96x96" }]
+      "icons": [{ "src": "/favicon.png", "type": "image/png", "sizes": "96x96" }]
     },
     {
       "name": "Configuración",
       "short_name": "Config",
       "description": "Acceder a configuración",
       "url": "/#settings",
-      "icons": [{ "src": "/favicon.png", "sizes": "96x96" }]
+      "icons": [{ "src": "/favicon.png", "type": "image/png", "sizes": "96x96" }]
     }
   ],
   "related_applications": [
