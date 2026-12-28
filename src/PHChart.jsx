@@ -85,29 +85,35 @@ const PHChart = ({ phOverride }) => {
                 )}
             </div>
             <div data-tutorial="chart-plot">
-                <ResponsiveContainer width="100%" height={300}>
-                    <LineChart data={phHistory}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-                        <XAxis dataKey="hour" stroke={axisColor} tick={{ fontSize: 12 }} />
-                        <YAxis
-                            domain={yAxisDomain}
-                            stroke={axisColor}
-                            tick={{ fontSize: 12 }}
-                            tickFormatter={(value) => value.toFixed(1)}
-                        />
-                        <Tooltip contentStyle={tooltipStyles} formatter={(value) => value.toFixed(2)} />
-                        <Legend wrapperStyle={{ color: legendColor }} />
-                        <Line
-                            type="monotone"
-                            dataKey="value"
-                            stroke={status.color}
-                            dot={{ fill: status.color, r: 4 }}
-                            activeDot={{ r: 6 }}
-                            name="pH"
-                            strokeWidth={2}
-                        />
-                    </LineChart>
-                </ResponsiveContainer>
+                {phHistory.length === 0 ? (
+                    <div className="chartEmptyState" role="status">
+                        Aún no hay mediciones reales guardadas.
+                    </div>
+                ) : (
+                    <ResponsiveContainer width="100%" height={300}>
+                        <LineChart data={phHistory}>
+                            <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                            <XAxis dataKey="hour" stroke={axisColor} tick={{ fontSize: 12 }} />
+                            <YAxis
+                                domain={yAxisDomain}
+                                stroke={axisColor}
+                                tick={{ fontSize: 12 }}
+                                tickFormatter={(value) => value.toFixed(1)}
+                            />
+                            <Tooltip contentStyle={tooltipStyles} formatter={(value) => value.toFixed(2)} />
+                            <Legend wrapperStyle={{ color: legendColor }} />
+                            <Line
+                                type="monotone"
+                                dataKey="value"
+                                stroke={status.color}
+                                dot={{ fill: status.color, r: 4 }}
+                                activeDot={{ r: 6 }}
+                                name="pH"
+                                strokeWidth={2}
+                            />
+                        </LineChart>
+                    </ResponsiveContainer>
+                )}
             </div>
         </div>
     );

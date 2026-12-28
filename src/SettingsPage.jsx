@@ -8,6 +8,7 @@ import ConfirmDialog from './ConfirmDialog';
 import ScheduledDosing from './ScheduledDosing';
 import NumericInput from './NumericInput';
 import { useAuth } from './useAuth';
+import { subscribeToLatestAppVersion } from './appVersionService';
 import './SettingsPage.css';
 
 const UiIcon = ({ name, size = 18, className = '' }) => {
@@ -229,6 +230,7 @@ const SettingsPage = ({ onBack, theme, toggleTheme }) => {
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [showTrackingModal, setShowTrackingModal] = useState(false);
   const [uiMessage, setUiMessage] = useState(null);
+  const [appVersion, setAppVersion] = useState({ status: 'loading', version: null });
 
   const [localPhTolerance, setLocalPhTolerance] = useState(phTolerance);
   const [localPhToleranceRange, setLocalPhToleranceRange] = useState(phToleranceRange);
@@ -242,6 +244,18 @@ const SettingsPage = ({ onBack, theme, toggleTheme }) => {
     []
   );
   const canAccessAdmin = Boolean(user?.email) && adminEmailAllowlist.includes(user.email.toLowerCase());
+
+  useEffect(() => {
+    const unsubscribe = subscribeToLatestAppVersion(
+      ({ version }) => setAppVersion({ status: 'loaded', version }),
+      (error) => {
+        console.error('[Settings] Error obteniendo la versión publicada:', error);
+        setAppVersion({ status: 'error', version: null });
+      }
+    );
+
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     setLocalPhTolerance(phTolerance);
@@ -747,7 +761,13 @@ const SettingsPage = ({ onBack, theme, toggleTheme }) => {
           <div className="system-info">
             <div className="info-item">
               <span className="info-label">Versión:</span>
-              <span className="info-value">5.0.0</span>
+              <span className="info-value">
+                {appVersion.status === 'loaded'
+                  ? appVersion.version
+                  : appVersion.status === 'loading'
+                    ? 'Cargando...'
+                    : 'No disponible'}
+              </span>
             </div>
             <div className="info-item">
               <span className="info-label">Última actualización:</span>

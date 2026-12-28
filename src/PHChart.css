@@ -16,6 +16,15 @@
   margin-bottom: 0.6rem;
 }
 
+.chartEmptyState {
+  min-height: 300px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
 .chartContainer h3 {
   margin: 0;
   font-size: 1rem;
