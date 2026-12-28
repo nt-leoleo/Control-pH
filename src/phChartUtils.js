@@ -153,6 +153,31 @@ export const mergeLegacyPHReadings = (readings, legacyReadings, range, rangeStar
     return [...readings, ...normalizedLegacyReadings];
 };
 
+export const normalizePHRealtimeReadings = (storedReadings, source, rangeStart, now) =>
+    Object.values(storedReadings || {}).flatMap((reading) => {
+        const timestamp = Number(reading?.timestamp);
+        if (
+            !Number.isFinite(timestamp)
+            || timestamp < rangeStart
+            || timestamp > now + 60 * 1000
+        ) {
+            return [];
+        }
+
+        if (source === 'phDailyReadings') {
+            const sum = Number(reading.sum);
+            const count = Number(reading.count);
+            return Number.isFinite(sum) && Number.isFinite(count) && count > 0
+                ? [{ timestamp, sum, count }]
+                : [];
+        }
+
+        const value = Number(reading.value);
+        return Number.isFinite(value) && value >= 0 && value <= 14
+            ? [{ timestamp, value }]
+            : [];
+    });
+
 export const getPHYAxisDomain = (readings, currentPH) => {
     const values = [
         ...readings.map((reading) => Number(reading.value)),

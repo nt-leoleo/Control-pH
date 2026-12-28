@@ -15,7 +15,13 @@
     "devices": {
       "$deviceId": {
         ".read": true,
-        ".write": true
+        ".write": true,
+        "phMinuteReadings": {
+          ".indexOn": ["timestamp"]
+        },
+        "phDailyReadings": {
+          ".indexOn": ["timestamp"]
+        }
       }
     }
   }

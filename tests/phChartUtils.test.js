@@ -4,6 +4,7 @@ import {
     aggregatePHReadings,
     getPHYAxisDomain,
     mergeLegacyPHReadings,
+    normalizePHRealtimeReadings,
 } from '../src/phChartUtils.js';
 
 test('averages minute readings into hourly points', () => {
@@ -26,6 +27,25 @@ test('weights daily rollups by their minute sample counts for weekly averages', 
 
     const [weeklyReading] = aggregatePHReadings(readings, 'week');
     assert.equal(weeklyReading.value, 570 / 90);
+});
+
+test('normalizes RTDB minute points and ignores invalid or stale entries', () => {
+    const readings = normalizePHRealtimeReadings({
+        current: { timestamp: 200, value: 7.2 },
+        old: { timestamp: 99, value: 7 },
+        invalid: { timestamp: 300, value: 18 },
+    }, 'phMinuteReadings', 100, 250);
+
+    assert.deepEqual(readings, [{ timestamp: 200, value: 7.2 }]);
+});
+
+test('preserves weighted RTDB daily aggregates', () => {
+    const readings = normalizePHRealtimeReadings({
+        today: { timestamp: 200, sum: 24, count: 3, average: 8 },
+        invalid: { timestamp: 210, sum: 0, count: 0 },
+    }, 'phDailyReadings', 100, 250);
+
+    assert.deepEqual(readings, [{ timestamp: 200, sum: 24, count: 3 }]);
 });
 
 test('keeps legacy hourly readings only for buckets without new minute data', () => {
