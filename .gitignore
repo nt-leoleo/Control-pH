@@ -16,11 +16,6 @@ dist-ssr
 
 # Capacitor / Android generated files
 android/
-!android/
-android/*
-!android/app/
-android/app/*
-!android/app/build.gradle
 
 # Local development files
 *.local
