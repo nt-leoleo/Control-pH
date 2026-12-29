@@ -1,11 +1,15 @@
 import { useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Link } from 'react-router-dom';
 import { useAuth } from './useAuth';
+import { getLatestApkDownloadInfo, startFileDownload } from './appVersionService';
 import './LoginScreen.css';
 
 const LoginScreen = () => {
   const { loginWithGoogle, loading } = useAuth();
   const [loginError, setLoginError] = useState('');
+  const [isDownloadingApp, setIsDownloadingApp] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
 
   const handleGoogleLogin = async () => {
     setLoginError('');
@@ -13,6 +17,19 @@ const LoginScreen = () => {
       await loginWithGoogle();
     } catch (error) {
       setLoginError(`No se pudo iniciar sesion: ${error.message}`);
+    }
+  };
+
+  const handleAppDownload = async () => {
+    setDownloadError('');
+    setIsDownloadingApp(true);
+    try {
+      const apkInfo = await getLatestApkDownloadInfo();
+      await startFileDownload(apkInfo.url, apkInfo.filename);
+    } catch (error) {
+      setDownloadError(`No se pudo obtener la app: ${error.message}`);
+    } finally {
+      setIsDownloadingApp(false);
     }
   };
 
@@ -50,6 +67,19 @@ const LoginScreen = () => {
             </svg>
             {loading ? 'Cargando...' : 'Continuar con Google'}
           </button>
+
+          {!Capacitor.isNativePlatform() && (
+            <button
+              className="download-app-btn"
+              onClick={handleAppDownload}
+              disabled={isDownloadingApp}
+              type="button"
+            >
+              {isDownloadingApp ? 'Buscando app...' : 'Descargar app'}
+            </button>
+          )}
+
+          {downloadError && <p className="login-download-error" role="alert">{downloadError}</p>}
 
           <Link className="device-setup-login-link" to="/setup">
             Primero configurar WiFi del ESP32
