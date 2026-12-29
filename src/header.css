@@ -27,7 +27,7 @@
 
 .app-header.is-compact {
   padding: 0.56rem 0.75rem 0.5rem;
-  padding-top: calc(0.56rem + env(safe-area-inset-top));
+  padding-top: 0.56rem;
   background: rgba(9, 20, 29, 0.95);
   box-shadow: 0 8px 20px rgba(2, 8, 23, 0.38);
 }

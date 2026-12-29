@@ -24,11 +24,21 @@ const tryNotifyAppReady = async () => {
 const configureAndroidStatusBar = async () => {
   if (Capacitor.getPlatform() !== 'android') return;
 
+  document.documentElement.style.setProperty('--android-status-bar-inset', '24px');
+
   try {
-    await StatusBar.setOverlaysWebView({ overlay: false });
+    await StatusBar.setOverlaysWebView({ overlay: true });
+    const statusBarInfo = await StatusBar.getInfo();
+    if (Number.isFinite(statusBarInfo.height) && statusBarInfo.height > 0) {
+      document.documentElement.style.setProperty(
+        '--android-status-bar-inset',
+        `${statusBarInfo.height}px`
+      );
+    }
   } catch (error) {
     console.error('[Android] No se pudo configurar el espacio de la barra de estado:', error);
   }
+
 };
 
 const startApp = async () => {

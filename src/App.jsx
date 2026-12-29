@@ -1,4 +1,6 @@
 import { useCallback, useContext, useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import Header from './Header';
 import ShowpH from './ShowpH';
 import HandleAdmin from './HandleAdmin';
@@ -25,6 +27,7 @@ import UpdateAvailableNotification from './UpdateAvailableNotification';
 import './App.css';
 
 export default function App() {
+  const navigate = useNavigate();
   const {
     ph,
     phTolerance,
@@ -45,6 +48,7 @@ export default function App() {
   const [currentView, setCurrentView] = useState('main');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark');
   const [showSplash, setShowSplash] = useState(true);
+  const [showInitialWifiPrompt, setShowInitialWifiPrompt] = useState(false);
   const [pendingUpdateInfo, setPendingUpdateInfo] = useState(null);
   const [isSendingEmergencyStop, setIsSendingEmergencyStop] = useState(false);
   const [showDeviceRegistrationModal, setShowDeviceRegistrationModal] = useState(false);
@@ -62,6 +66,31 @@ export default function App() {
   const [isSystemEventsExpanded, setIsSystemEventsExpanded] = useState(false);
   const [shouldShowAppDownloadScreen, setShouldShowAppDownloadScreen] = useState(false);
   const [isOnNativeApp, setIsOnNativeApp] = useState(false);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!user?.uid || !Capacitor.isNativePlatform()) {
+      setShowInitialWifiPrompt(false);
+      return;
+    }
+
+    const promptDismissedKey = `esp32_wifi_setup_prompt_dismissed:${user.uid}`;
+    const hasConfiguredWifi = Boolean(localStorage.getItem('esp32_wifi_configured_device_id'));
+    const promptWasDismissed = localStorage.getItem(promptDismissedKey) === 'true';
+    setShowInitialWifiPrompt(!hasConfiguredWifi && !promptWasDismissed);
+  }, [loading, user?.uid]);
+
+  const dismissInitialWifiPrompt = () => {
+    if (user?.uid) {
+      localStorage.setItem(`esp32_wifi_setup_prompt_dismissed:${user.uid}`, 'true');
+    }
+    setShowInitialWifiPrompt(false);
+  };
+
+  const openInitialWifiSetup = () => {
+    setShowInitialWifiPrompt(false);
+    navigate('/setup');
+  };
 
   const displayedPh = typeof tutorialDemoPh === 'number' ? tutorialDemoPh : ph;
   const phDeviation = displayedPh - phTolerance;
@@ -468,6 +497,20 @@ export default function App() {
       <>
         <LoginScreen />
       </>
+    );
+  }
+
+  if (showInitialWifiPrompt) {
+    return (
+      <ConfirmDialog
+        isOpen
+        title="Configuración de internet"
+        message="¿Desea configurar la conexión a internet de su Sistema?"
+        confirmLabel="Sí"
+        cancelLabel="No"
+        onCancel={dismissInitialWifiPrompt}
+        onConfirm={openInitialWifiSetup}
+      />
     );
   }
 

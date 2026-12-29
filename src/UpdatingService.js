@@ -1,8 +1,14 @@
 import { Capacitor } from '@capacitor/core';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { getLatestAppVersion } from './appVersionService';
+import {
+  compareVersions,
+  isVersionNewer,
+  normalizeVersionString,
+  resolveInstalledVersion
+} from './appVersionUtils';
 
-const BUILD_VERSION = import.meta.env.VITE_APP_VERSION || '0.0.0';
+const BUILD_VERSION = import.meta.env.VITE_APP_VERSION;
 
 function isUpdaterPluginAvailable() {
   if (!Capacitor.isNativePlatform()) return false;
@@ -28,54 +34,27 @@ function ensureUpdaterPluginAvailable() {
 }
 
 async function getNativeAppVersion() {
-  try {
-    if (!Capacitor.isNativePlatform()) {
-      return BUILD_VERSION;
-    }
-
-    const current = await CapacitorUpdater.current();
-    if (current?.bundle?.version && current.bundle.version !== 'builtin') {
-      return normalizeVersionString(current.bundle.version);
-    }
-
-    if (current?.native) {
-      return normalizeVersionString(current.native);
-    }
-
-    if (CapacitorUpdater.getBuiltinVersion) {
-      const builtin = await CapacitorUpdater.getBuiltinVersion();
-      if (builtin?.version) {
-        return normalizeVersionString(builtin.version);
-      }
-    }
-
-    const meta = document.querySelector('meta[name="app-version"]');
-    if (meta?.content) return meta.content;
-  } catch (error) {
-    console.warn('[OTA] No se pudo leer version nativa:', error.message);
+  if (!Capacitor.isNativePlatform()) {
+    return normalizeVersionString(BUILD_VERSION);
   }
 
-  return BUILD_VERSION;
-}
+  const appVersion = document.querySelector('meta[name="app-version"]')?.content;
+  const versionFromRunningApp = normalizeVersionString(appVersion);
+  if (versionFromRunningApp) return versionFromRunningApp;
 
-function normalizeVersionString(version) {
-  return String(version || '0')
-    .trim()
-    .replace(/^[vV]/, '')
-    .split(/[+-]/)[0]
-    .split(/[^0-9.]/g)
-    .filter(Boolean)
-    .join('.') || '0.0.0';
-}
+  try {
+    const current = await CapacitorUpdater.current();
+    const installedVersion = resolveInstalledVersion({
+      bundleVersion: current?.bundle?.version,
+      nativeVersion: current?.native
+    });
+    if (installedVersion) return installedVersion;
+  } catch (error) {
+    console.warn('[OTA] No se pudo leer el bundle instalado:', error?.message || error);
+  }
 
-function compareVersions(v1, v2) {
-  const parse = (version) => normalizeVersionString(version).split('.').map((part) => parseInt(part, 10) || 0);
-  const [a1, a2, a3] = parse(v1);
-  const [b1, b2, b3] = parse(v2);
-
-  if (a1 !== b1) return a1 - b1;
-  if (a2 !== b2) return a2 - b2;
-  return a3 - b3;
+  console.warn('[OTA] No hay una version instalada confiable; se omite el aviso.');
+  return null;
 }
 
 export const UpdatingService = {
@@ -91,9 +70,7 @@ export const UpdatingService = {
 
       console.log(`[OTA] Version remota: ${remoteVersion} | Local: ${localVersion}`);
 
-      if (!remoteData.isActive || !remoteVersion) return false;
-
-      if (compareVersions(remoteVersion, localVersion) <= 0) {
+      if (!remoteData.isActive || !isVersionNewer(remoteVersion, localVersion)) {
         return false;
       }
 
@@ -121,25 +98,23 @@ export const UpdatingService = {
     const { zipUrl, version } = updateInfo || {};
     if (!zipUrl) throw new Error('No hay paquete ZIP disponible. Descarga el APK manualmente.');
 
-    if (onProgress) onProgress(5);
+    if (onProgress) await onProgress(5);
 
     const freshCheck = await this.checkForUpdates();
-    if (!freshCheck || compareVersions(freshCheck.version, version) < 0) {
+    const versionComparison = freshCheck ? compareVersions(freshCheck.version, version) : null;
+    if (!freshCheck || versionComparison === null || versionComparison < 0) {
       throw new Error('La version remota ya no es mayor. Actualizacion cancelada.');
     }
 
-    if (onProgress) onProgress(15);
+    if (onProgress) await onProgress(15);
     ensureUpdaterPluginAvailable();
 
     const downloadResult = await CapacitorUpdater.download({ url: zipUrl, version });
     if (!downloadResult?.id) throw new Error('La descarga fallo: no se recibio ID del paquete.');
 
-    if (onProgress) onProgress(80);
+    if (onProgress) await onProgress(80);
+    if (onProgress) await onProgress(100);
     await CapacitorUpdater.set({ id: downloadResult.id });
-
-    if (onProgress) onProgress(100);
-    setTimeout(() => window.location.reload(), 800);
-    return true;
   },
 
   getCurrentVersion: getNativeAppVersion,

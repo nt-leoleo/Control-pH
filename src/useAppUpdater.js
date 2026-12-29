@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getLatestAppVersion } from './appVersionService';
 import UpdatingService from './UpdatingService';
+import { isVersionNewer } from './appVersionUtils';
 
 export const useAppUpdater = () => {
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -13,13 +14,13 @@ export const useAppUpdater = () => {
 
       const currentVersion = await UpdatingService.getCurrentVersion();
       const latestVersion = await getLatestAppVersion();
-      const comparison = compareVersions(latestVersion.version, currentVersion);
+      const hasNewerVersion = isVersionNewer(latestVersion.version, currentVersion);
 
       console.log('[Updater] Version actual:', currentVersion);
       console.log('[Updater] Version en Firebase:', latestVersion.version);
-      console.log('[Updater] Resultado comparacion:', comparison);
+      console.log('[Updater] Hay una version nueva:', hasNewerVersion);
 
-      if (latestVersion.isActive && comparison > 0) {
+      if (latestVersion.isActive && hasNewerVersion) {
         setUpdateAvailable(true);
         setUpdateInfo({
           version: latestVersion.version,
@@ -86,19 +87,4 @@ export const useAppUpdater = () => {
     dismissUpdate,
     checkForUpdates,
   };
-};
-
-function compareVersions(v1, v2) {
-  const parts1 = String(v1 || '0').split('.').map(Number);
-  const parts2 = String(v2 || '0').split('.').map(Number);
-
-  for (let i = 0; i < Math.max(parts1.length, parts2.length); i += 1) {
-    const part1 = parts1[i] || 0;
-    const part2 = parts2[i] || 0;
-
-    if (part1 > part2) return 1;
-    if (part1 < part2) return -1;
-  }
-
-  return 0;
 }

@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import UpdatingService from './UpdatingService';
 import { startFileDownload } from './appVersionService';
+import { isVersionNewer } from './appVersionUtils';
 import './UpdateAvailableNotification.css';
 
 const NOTIF_ID = 123456;
@@ -57,10 +58,12 @@ const UpdateAvailableNotification = ({ initialUpdateInfo = null }) => {
       try {
         const localVersion = await UpdatingService.getCurrentVersion();
         const remoteVersion = initialUpdateInfo.version;
-        const cmp = compareVersions(remoteVersion, localVersion);
-        if (cmp > 0 && initialUpdateInfo.isActive !== false) {
+        if (isVersionNewer(remoteVersion, localVersion) && initialUpdateInfo.isActive !== false) {
           setUpdateInfo(initialUpdateInfo);
           setUpdateAvailable(true);
+        } else {
+          setUpdateInfo(null);
+          setUpdateAvailable(false);
         }
       } catch (e) {
         console.warn('[OTA] validateInitial', e?.message || e);
@@ -92,7 +95,11 @@ const UpdateAvailableNotification = ({ initialUpdateInfo = null }) => {
       try {
         await UpdatingService.downloadAndInstall(updateInfo, async (p) => {
           setDownloadProgress(p);
-          await showOrUpdateNotification(p);
+          if (p >= 100) {
+            await clearNotification();
+          } else {
+            await showOrUpdateNotification(p);
+          }
         });
         await clearNotification();
       } catch (error) {
@@ -165,16 +172,6 @@ const UpdateAvailableNotification = ({ initialUpdateInfo = null }) => {
                     : '⬇️ Actualizar'}
             </button>
           )}
-          {updateInfo.zipUrl && updateInfo.apkUrl && (
-            <button
-              className="update-btn update-btn--secondary"
-              type="button"
-              onClick={async () => await startFileDownload(updateInfo.apkUrl)}
-              disabled={isDownloading}
-            >
-              ⬇️ Descargar APK
-            </button>
-          )}
           {!updateInfo.mandatory && <button className="update-btn update-btn--secondary" onClick={handleDismiss} disabled={isDownloading}>Después</button>}
         </div>
         {updateInfo.zipUrl && !updaterAvailable && (
@@ -189,30 +186,5 @@ const UpdateAvailableNotification = ({ initialUpdateInfo = null }) => {
     </div>
   );
 };
-
-function normalizeVersionString(version) {
-  return String(version || '0')
-    .trim()
-    .replace(/^[vV]/, '')
-    .split(/[+-]/)[0]
-    .split(/[^0-9.]/g)
-    .filter(Boolean)
-    .join('.') || '0.0.0';
-}
-
-function compareVersions(v1, v2) {
-  const parts1 = normalizeVersionString(v1).split('.').map(Number);
-  const parts2 = normalizeVersionString(v2).split('.').map(Number);
-
-  for (let i = 0; i < Math.max(parts1.length, parts2.length); i += 1) {
-    const part1 = parts1[i] || 0;
-    const part2 = parts2[i] || 0;
-
-    if (part1 > part2) return 1;
-    if (part1 < part2) return -1;
-  }
-
-  return 0;
-}
 
 export default UpdateAvailableNotification;
