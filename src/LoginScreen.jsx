@@ -40,6 +40,9 @@ const LoginScreen = () => {
           <span className="login-kicker">Sistema cloud</span>
           <h1>Control Pileta</h1>
           <p>Monitoreo de pH en tiempo real y control automatico.</p>
+          <Link className="device-setup-login-link" to="/setup">
+            PRIMER PASO: Configurar WiFi del sensor
+          </Link>
         </div>
 
         <div className="login-panel">
@@ -80,10 +83,6 @@ const LoginScreen = () => {
           )}
 
           {downloadError && <p className="login-download-error" role="alert">{downloadError}</p>}
-
-          <Link className="device-setup-login-link" to="/setup">
-            Primero configurar WiFi del ESP32
-          </Link>
 
           {loginError && <p className="login-error">{loginError}</p>}
 
